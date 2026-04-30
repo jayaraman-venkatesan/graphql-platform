@@ -24,6 +24,34 @@ public class Startup
 
 This will create the schema and warmup the request executor as soon as the app starts. This also brings the added benefit that schema errors are surfaced at app startup and not on the first request.
 
+## Warmup
+
+Since 13.2.0, `InitializeOnStartup` accepts an optional `warmup` callback. When provided, Hot Chocolate executes the callback against the freshly built schema before the server starts accepting traffic. This allows you to prime caches and JIT-compile hot paths.
+
+```csharp
+services
+    .AddGraphQLServer()
+    .InitializeOnStartup(
+        warmup: async (executor, cancellationToken) =>
+        {
+            await executor.ExecuteAsync("{ __typename }", cancellationToken);
+        });
+```
+
+Omitting `warmup` still pre-builds the schema on startup. Only the request execution step is skipped.
+
+Warmup requests bypass persisted-operation checks and finish without executing the operation. If your client sends named operations, include the same operation name in the warmup request to prime the compiled-operation cache:
+
+```csharp
+await executor.ExecuteAsync(
+    OperationRequestBuilder.New()
+        .SetDocument("query WarmupQuery { __typename }")
+        .SetOperationName("WarmupQuery")
+        .MarkAsWarmupRequest()
+        .Build(),
+    cancellationToken);
+```
+
 # Persisted queries
 
 The size of individual GraphQL requests can become a major pain point. This is not only true for the transport but also the server, since large requests need to be parsed and validated often. To solve this problem, Hot Chocolate implements persisted queries. With persisted queries, we can store queries on the server in a key-value store. When we want to execute a persisted query, we can send the key under which the query is stored instead of the query itself. This saves precious bandwidth and also improves execution time since the server will validate, parse, and compile persisted queries just once.
